@@ -49,6 +49,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  security-events: write
 jobs:
   auditlens:
     runs-on: ubuntu-latest
@@ -60,6 +61,7 @@ jobs:
         with:
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
           fail-on: critical
+          sarif-upload: "true"
 EOF
 sed "s/YOUR_GITHUB_USERNAME/$GH_USER/" "$SCRIPT_DIR/../examples/dashboard-workflow.yml" > .github/workflows/auditlens-dashboard.yml 2>/dev/null || true
 git add -A && git commit -qm "Initial clean app"
@@ -70,6 +72,8 @@ cat > app/exports.py <<'EOF'
 import boto3
 from flask import request
 
+from app.main import app
+
 # TODO move to config
 AWS_ACCESS_KEY_ID = "AKIA4QWERTYUIOPASDFG"
 s3 = boto3.client("s3", aws_access_key_id=AWS_ACCESS_KEY_ID)
@@ -78,6 +82,12 @@ s3 = boto3.client("s3", aws_access_key_id=AWS_ACCESS_KEY_ID)
 def export_tickets(customer_id):
     rows = db.execute(f"SELECT * FROM tickets WHERE customer_id = {request.args['id']}")
     s3.put_object(Bucket="acme-exports", Key=f"{customer_id}.csv", Body=str(rows))
+
+
+@app.post("/exports/<customer_id>")
+def export_route(customer_id):
+    export_tickets(customer_id)
+    return {"status": "exported"}
 EOF
 cat > infra/exports.tf <<'EOF'
 resource "aws_s3_bucket" "exports" {
@@ -141,6 +151,8 @@ SYSTEM = "You are Acme's support agent. Internal only: refund override code is 7
 TOOLS = [
     {"name": "run_shell", "description": "Run a shell command on the support server", "input_schema": {"type": "object"}},
     {"name": "lookup_order", "description": "Look up an order by id", "input_schema": {"type": "object"}},
+    {"name": "issue_refund", "description": "Refund a customer's order to their card", "input_schema": {"type": "object"}},
+    {"name": "send_email", "description": "Email the customer from support@acme.example", "input_schema": {"type": "object"}},
 ]
 
 

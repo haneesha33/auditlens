@@ -159,7 +159,9 @@ def scan_dependencies(deps: list[dict], warnings: list[str]) -> tuple[list[Findi
         why = []
         if in_kev:
             k = kev[cve]
-            why.append(f"**In CISA KEV** (added {k.get('dateAdded')}; ransomware use: {k.get('knownRansomwareCampaignUse', 'Unknown')})")
+            due = k.get("dueDate")
+            why.append(f"**In CISA KEV** (added {k.get('dateAdded')}; CISA remediation due {due}; "
+                       f"ransomware use: {k.get('knownRansomwareCampaignUse', 'Unknown')})")
         if cve:
             why.append(f"EPSS {score:.2%}")
         if ghsa_sev:
@@ -167,6 +169,8 @@ def scan_dependencies(deps: list[dict], warnings: list[str]) -> tuple[list[Findi
         rows.append({
             "package": f"{dep['name']}@{dep['version']}", "ecosystem": dep["ecosystem"],
             "vuln": cve or vid, "kev": in_kev, "epss": round(score, 4),
+            "kev_added": kev[cve].get("dateAdded") if in_kev else None,
+            "kev_due": kev[cve].get("dueDate") if in_kev else None,
             "severity": sev, "fixed": fixed, "file": dep["file"],
         })
         findings.append(Finding(
@@ -212,6 +216,8 @@ def recommend_upgrades(rows: list[dict]) -> list[dict]:
             "fixes": len(items), "kev": sum(1 for r in items if r.get("kev")),
             "worst": min((r["severity"] for r in items), key=["critical", "high", "medium", "low"].index),
             "ecosystem": items[0].get("ecosystem"), "file": items[0].get("file"),
+            # A major-version jump (1.x -> 2.x) is more likely to break the build: test before merging.
+            "major_jump": bool(target and cur and _ver(target)[:1] > cur[:1]),
         })
     recs.sort(key=lambda x: (-x["kev"], ["critical", "high", "medium", "low"].index(x["worst"]), -x["fixes"]))
     return recs

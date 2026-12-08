@@ -1,0 +1,135 @@
+# AuditLens configuration controls (CF-xx): tested automatically from system APIs.
+#
+# Companion to controls.yaml (AL-xx, tested on every pull request). Each control states the test
+# AuditLens runs, so an auditor can read exactly what "pass" means.
+# Curated demo mapping. Verify references against the licensed standard text before relying on them.
+
+controls:
+  # ---------- GitHub: change management and secure development ----------
+  - id: CF-01
+    system: github
+    title: Changes to the default branch go through a pull request and cannot bypass history
+    test: "Default branch requires a pull request, blocks force-pushes and blocks deletion."
+    policy: "Change Management Policy §2.1"
+    frameworks: {soc2: [CC8.1], iso27001: [A.8.32, A.8.4]}
+
+  - id: CF-02
+    system: github
+    title: Automated security review is a required check before merge
+    test: "The configured security check (AuditLens) is a required status check on the default branch."
+    policy: "Secure SDLC Policy §4.1"
+    frameworks: {soc2: [CC8.1, CC7.1], iso27001: [A.8.25, A.8.29]}
+
+  - id: CF-03
+    system: github
+    title: Secret scanning and push protection are enabled
+    test: "Secret scanning and secret-scanning push protection are both enabled on the repository."
+    policy: "Access Control Policy §3.4"
+    frameworks: {soc2: [CC6.1], iso27001: [A.5.17, A.8.12]}
+
+  - id: CF-04
+    system: github
+    title: Vulnerable dependencies are detected automatically
+    test: "Dependabot alerts and Dependabot security updates are enabled."
+    policy: "Vulnerability Management Policy §2.1"
+    frameworks: {soc2: [CC7.1], iso27001: [A.8.8]}
+
+  - id: CF-05
+    system: github
+    title: Dependency vulnerabilities are fixed within SLA
+    test: "No open Dependabot alert is older than its severity's SLA (default: critical 15 days, high 30 days)."
+    policy: "Vulnerability Management Policy §3.2"
+    frameworks: {soc2: [CC7.1, CC7.4], iso27001: [A.8.8]}
+
+  - id: CF-06
+    system: github
+    title: Repository administrator access is limited
+    test: "The number of collaborators with admin permission is at or below the approved maximum."
+    policy: "Access Control Policy §3.2"
+    frameworks: {soc2: [CC6.2, CC6.3], iso27001: [A.5.18, A.8.2]}
+
+  # ---------- Okta: identity and authentication ----------
+  - id: CF-10
+    system: okta
+    title: Password policy meets the company standard
+    test: "Every active password policy sets minimum length, complexity, history and a lockout threshold that meet the standard."
+    policy: "Access Control Policy §3.5"
+    frameworks: {soc2: [CC6.1], iso27001: [A.5.17]}
+
+  - id: CF-11
+    system: okta
+    title: All active users are enrolled in MFA
+    test: "Every active user has at least one active second factor enrolled (full population, not a sample)."
+    policy: "Access Control Policy §3.6"
+    frameworks: {soc2: [CC6.1], iso27001: [A.8.5]}
+
+  - id: CF-12
+    system: okta
+    title: Inactive accounts are disabled
+    test: "No active user has gone longer than the inactivity limit (default 90 days) without signing in."
+    policy: "Access Control Policy §3.8"
+    frameworks: {soc2: [CC6.2], iso27001: [A.5.18]}
+
+  - id: CF-13
+    system: okta
+    title: Super administrator access is limited
+    test: "The number of users holding the Super Administrator role is at or below the approved maximum."
+    policy: "Access Control Policy §3.2"
+    frameworks: {soc2: [CC6.3], iso27001: [A.8.2]}
+
+  - id: CF-14
+    system: okta
+    title: Application sign-in requires MFA
+    test: "No active authentication-policy rule allows access with a single factor."
+    policy: "Access Control Policy §3.6"
+    frameworks: {soc2: [CC6.1], iso27001: [A.8.5]}
+
+  # ---------- AWS: cloud infrastructure ----------
+  - id: CF-20
+    system: aws
+    title: Root account is protected
+    test: "The root user has MFA enabled and no access keys."
+    policy: "Access Control Policy §3.3"
+    frameworks: {soc2: [CC6.1], iso27001: [A.8.2, A.8.5]}
+
+  - id: CF-21
+    system: aws
+    title: IAM password policy meets the company standard
+    test: "An account password policy exists with the required minimum length, complexity and reuse prevention."
+    policy: "Access Control Policy §3.5"
+    frameworks: {soc2: [CC6.1], iso27001: [A.5.17]}
+
+  - id: CF-22
+    system: aws
+    title: Console users have MFA
+    test: "Every IAM user with a console password has an MFA device (from the IAM credential report)."
+    policy: "Access Control Policy §3.6"
+    frameworks: {soc2: [CC6.1], iso27001: [A.8.5]}
+
+  - id: CF-23
+    system: aws
+    title: Access keys are rotated and unused keys removed
+    test: "No active access key is older than the rotation limit (default 90 days) or unused for that long."
+    policy: "Access Control Policy §3.7"
+    frameworks: {soc2: [CC6.1, CC6.2], iso27001: [A.5.17, A.5.18]}
+
+  - id: CF-24
+    system: aws
+    title: API activity is logged in every region
+    test: "At least one multi-region CloudTrail trail exists and is logging."
+    policy: "Logging and Monitoring Policy §2.1"
+    frameworks: {soc2: [CC7.2], iso27001: [A.8.15, A.8.16]}
+
+  - id: CF-25
+    system: aws
+    title: Storage cannot be made public by accident
+    test: "S3 Block Public Access is fully enabled at the account level."
+    policy: "Data Classification Policy §5.3"
+    frameworks: {soc2: [CC6.1, CC6.6], iso27001: [A.8.3, A.8.20]}
+
+  - id: CF-26
+    system: aws
+    title: New disks are encrypted by default
+    test: "EBS encryption by default is enabled in every in-scope region."
+    policy: "Data Classification Policy §5.1"
+    frameworks: {soc2: [CC6.1, CC6.7], iso27001: [A.8.24]}

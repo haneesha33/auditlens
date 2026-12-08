@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  AuditLens configuration evidence: a READ-ONLY role that GitHub Actions can assume through
+  OpenID Connect. No access keys are created. Only workflows in the one repository you name
+  (on its default branch) can assume it.
+
+Parameters:
+  GitHubOwner:
+    Type: String
+    Description: Your GitHub username (e.g. haneesha33)
+  EvidenceRepo:
+    Type: String
+    Default: auditlens-evidence
+    Description: The private repository that runs the evidence workflow
+  CreateOIDCProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Set to false if this AWS account already trusts token.actions.githubusercontent.com
+
+Conditions:
+  MakeProvider: !Equals [!Ref CreateOIDCProvider, "true"]
+
+Resources:
+  GitHubOIDCProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  EvidenceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AuditLensEvidenceReadOnly
+      Description: Read-only access for AuditLens configuration evidence (GitHub Actions OIDC)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${EvidenceRepo}:ref:refs/heads/main
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/SecurityAudit      # AWS-managed, read-only security configuration access
+
+Outputs:
+  RoleArn:
+    Description: Put this in the evidence repo as the variable AWS_EVIDENCE_ROLE_ARN
+    Value: !GetAtt EvidenceRole.Arn

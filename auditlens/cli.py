@@ -9,7 +9,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import agents, ai_checks, diff, evidence, github, llm, report, scanners, vulns
+from . import abuse, agent_tools, export, agents, ai_checks, attack_paths, diff, eol, fixes, routes, evidence, github, llm, report, scanners, vulns
 from .controls import ControlCatalog
 from .models import SEVERITY_ORDER, dedupe, sort_findings
 
@@ -90,6 +90,7 @@ def parse_args(argv=None):
     ap.add_argument("--no-llm", action="store_true", help="Deterministic checks only")
     ap.add_argument("--offline", action="store_true", help="Skip all network calls (OSV/KEV/EPSS/LLM/GitHub)")
     ap.add_argument("--dry-run", action="store_true", help="Print the report instead of commenting on the PR")
+    ap.add_argument("--no-suggestions", action="store_true", help="Don't post inline one-click fix suggestions")
     ap.add_argument("--fail-on", default="critical", choices=["critical", "high", "medium", "low", "never"])
     return ap.parse_args(argv)
 
@@ -138,6 +139,10 @@ def main(argv=None) -> int:
     # 1. Deterministic scanners
     findings += ai_checks.scan_secrets(added); checks.append("secrets")
     findings += scanners.run_basic_checks(added); checks.append("builtin-rules")
+    new_routes, route_findings = routes.scan(repo, added)
+    if new_routes:
+        findings += route_findings
+        checks.append("endpoint-auth")
     findings += scanners.run_semgrep(repo, files, warnings)
     if shutil.which("semgrep"):
         checks.append("semgrep")
@@ -155,6 +160,10 @@ def main(argv=None) -> int:
         checks.append("osv+kev+epss")
     elif deps:
         warnings.append(f"Offline mode: {len(deps)} new dependencies not checked.")
+    eol_findings, eol_fixes = eol.scan(added, warnings, offline=args.offline)
+    if eol_findings or eol_fixes:
+        findings += eol_findings
+        checks.append("end-of-life")
 
     # 3. AI detection + deterministic AI security checks
     inventory = ai_checks.detect_ai_systems(repo, files)
@@ -162,6 +171,10 @@ def main(argv=None) -> int:
         findings += ai_checks.scan_ai_risks(added, inventory)
         findings += ai_checks.governance_actions(inventory)
         checks.append("ai-security")
+    tools, tool_findings = agent_tools.scan(repo, files, added)
+    if tools:
+        findings += tool_findings
+        checks.append("agent-tools")
 
     # 4. LLM agents (grounded + validated)
     impact = {}
@@ -186,17 +199,30 @@ def main(argv=None) -> int:
                 warnings.append(f"AI governance agent failed: {e}")
 
     findings = sort_findings(dedupe(scanners.merge_iac_overlaps(findings)))
+    paths = attack_paths.find_paths(findings)
+    if paths:
+        checks.append("attack-paths")
+    abuse_cases = abuse.build(findings, new_routes, tools, inventory)
+    suggestions = fixes.build(added, {i["file"] for i in inventory}, upgrades, extra=eol_fixes)
     meta = {"repository": os.environ.get("GITHUB_REPOSITORY", repo.name), "pr": github.pr_number_from_event(),
             "base": base, "head_sha": sha, "changed_files": files, "checks": checks}
 
-    body = report.render(findings, catalog, dep_rows, inventory, impact, warnings, meta, upgrades)
+    body = report.render(findings, catalog, dep_rows, inventory, impact, warnings, meta, upgrades,
+                         paths=paths, tools=tools, blast=agent_tools.blast_radius(tools), suggestions=suggestions,
+                         abuse_cases=abuse_cases)
     iac_changed = any(f.endswith(".tf") or any(h in f.lower() for h in scanners.IAC_HINTS) for f in files)
     record = evidence.build_record(findings, catalog, inventory, dep_rows, impact, meta, warnings,
                                    iac_changed=iac_changed, deps_changed=bool(deps),
-                                   upgrades=upgrades, exclusions=[r for r in exclusions if r["files"]])
+                                   upgrades=upgrades, exclusions=[r for r in exclusions if r["files"]],
+                                   paths=paths, tools=tools, suggestions=[x.to_dict() for x in suggestions],
+                                   abuse_cases=abuse_cases, routes=new_routes)
     out_dir = Path(args.output_dir)
     ev_path = evidence.write(record, out_dir)
+    export.write_all(record, findings, catalog, out_dir)   # SARIF + SIEM events
     (out_dir / "report.md").write_text(body)
+    skeleton = abuse.pytest_skeleton(new_routes)
+    if skeleton:
+        (out_dir / "test_abuse_cases.py").write_text(skeleton)
     print(f"[auditlens] evidence written to {ev_path}", file=sys.stderr)
 
     token, repo_name, pr = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY"), meta["pr"]
@@ -205,13 +231,19 @@ def main(argv=None) -> int:
     else:
         try:
             print(f"[auditlens] PR comment {github.upsert_comment(repo_name, pr, body, token)}", file=sys.stderr)
+            if suggestions and not args.no_suggestions:
+                try:
+                    n = github.post_suggestions(repo_name, pr, suggestions, token, fixes.comment_body)
+                    print(f"[auditlens] posted {n} new one-click fix(es)", file=sys.stderr)
+                except Exception as e:  # noqa: BLE001
+                    print(f"[auditlens] could not post fix suggestions: {e}", file=sys.stderr)
         except Exception as e:  # noqa: BLE001
             print(f"[auditlens] could not comment on PR: {e}", file=sys.stderr)
             print(body)
 
     if args.fail_on != "never":
         threshold = SEVERITY_ORDER[args.fail_on]
-        if any(SEVERITY_ORDER.get(f.severity, 9) <= threshold for f in findings):
+        if any(SEVERITY_ORDER.get(x.severity, 9) <= threshold for x in [*findings, *paths]):
             print(f"[auditlens] failing: findings at or above '{args.fail_on}'", file=sys.stderr)
             return 1
     return 0

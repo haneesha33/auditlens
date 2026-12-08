@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  security-events: write    # lets AuditLens publish findings to the Security tab (sarif-upload)
 
 jobs:
   auditlens:
@@ -23,3 +24,4 @@ jobs:
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           fail-on: critical
+          sarif-upload: "true"

@@ -47,11 +47,18 @@ def summarize(records: list[dict], prs: dict[int, dict], repo: str) -> dict:
         state = (meta.get("state") or "OPEN").upper()
         sev_counts = {s: sum(1 for f in rec.get("findings", []) if f.get("severity") == s) for s in SEV}
         kev = sum(1 for d in rec.get("dependencies", []) if d.get("kev"))
-        verdict = "Blocking" if sev_counts["critical"] else ("Needs attention" if sev_counts["high"] else "Pass")
+        today = datetime.now(timezone.utc).date().isoformat()
+        kev_past_due = sum(1 for d in rec.get("dependencies", []) if d.get("kev") and d.get("kev_due") and d["kev_due"] < today)
+        paths = rec.get("attack_paths", [])
+        path_sev = {p.get("severity") for p in paths}
+        crit = sev_counts["critical"] or "critical" in path_sev
+        verdict = "Blocking" if crit else ("Needs attention" if sev_counts["high"] or "high" in path_sev else "Pass")
         pr_rows.append({
             "number": num, "title": meta.get("title") or f"PR #{num}",
             "url": meta.get("url") or (f"https://github.com/{repo}/pull/{num}" if repo and num else ""),
-            "state": state, "verdict": verdict, "severity": sev_counts, "kev": kev,
+            "state": state, "verdict": verdict, "severity": sev_counts, "kev": kev, "kev_past_due": kev_past_due,
+            "attack_paths": len(paths), "agent_tools_unapproved": sum(
+                1 for t in rec.get("agent_tools", []) if t.get("impact") in ("critical", "high") and not t.get("human_approval")),
             "ai": bool(rec.get("ai_inventory")), "sha": (rec.get("head_sha") or "")[:7],
             "reviewed_at": rec.get("generated_at", ""), "files": rec.get("changed_files", []),
         })
@@ -118,6 +125,9 @@ def summarize(records: list[dict], prs: dict[int, dict], repo: str) -> dict:
             "critical": sum(p["severity"]["critical"] for p in open_rows),
             "high": sum(p["severity"]["high"] for p in open_rows),
             "kev": sum(p["kev"] for p in open_rows),
+            "kev_past_due": sum(p["kev_past_due"] for p in open_rows),
+            "attack_paths": sum(p["attack_paths"] for p in open_rows),
+            "risky_agent_tools": sum(p["agent_tools_unapproved"] for p in open_rows),
             "ai_systems": len(ai_systems),
         },
         "frameworks": frameworks,
@@ -305,7 +315,9 @@ const kpis = [
   ['Pull requests reviewed', k.prs_reviewed, 'latest review per PR'],
   ['Blocking open PRs', k.open_blocking, 'have a critical finding'],
   ['Critical findings', k.critical, `${k.high} high`],
-  ['Exploited vulns (KEV)', k.kev, 'in CISA KEV catalog'],
+  ['Attack paths', k.attack_paths, 'chained findings in open PRs'],
+  ['Exploited vulns (KEV)', k.kev, `${k.kev_past_due} past CISA due date`],
+  ['Risky agent tools', k.risky_agent_tools, 'high-impact, no human approval'],
   ['AI systems detected', k.ai_systems, 'need inventory + impact assessment'],
 ];
 document.getElementById('kpis').innerHTML = kpis.map(([l, v, h]) =>
