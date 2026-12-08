@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  security-events: write    # lets AuditLens publish findings to the Security tab (sarif-upload)
 
 jobs:
   auditlens:
@@ -17,7 +18,8 @@ jobs:
         with:
           fetch-depth: 0          # needed to diff against the base branch
 
-      - uses: haneesha33/auditlens@main
+      - uses: YOUR_GITHUB_USERNAME/auditlens@main
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           fail-on: critical
+          sarif-upload: "true"

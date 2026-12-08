@@ -16,6 +16,14 @@ inputs:
     description: "Fail the check at this severity or above: critical | high | medium | low | never"
     required: false
     default: "critical"
+  sarif-upload:
+    description: "Also upload findings to GitHub code scanning (Security tab). Needs `security-events: write`."
+    required: false
+    default: "false"
+  suggestions:
+    description: "Post one-click fix suggestions as inline review comments"
+    required: false
+    default: "true"
 
 runs:
   using: "composite"
@@ -41,7 +49,8 @@ runs:
           --base "origin/${{ github.base_ref }}" \
           --head HEAD \
           --output-dir "$GITHUB_WORKSPACE/auditlens-out" \
-          --fail-on "${{ inputs.fail-on }}"
+          --fail-on "${{ inputs.fail-on }}" \
+          $( [ "${{ inputs.suggestions }}" = "false" ] && echo --no-suggestions )
 
     - name: Upload audit evidence
       if: always()
@@ -49,3 +58,11 @@ runs:
       with:
         name: auditlens-evidence
         path: ${{ github.workspace }}/auditlens-out
+
+    - name: Upload to GitHub code scanning
+      if: always() && inputs.sarif-upload == 'true' && hashFiles('auditlens-out/auditlens.sarif') != ''
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ github.workspace }}/auditlens-out/auditlens.sarif
+        category: auditlens

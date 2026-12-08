@@ -1,0 +1,21 @@
+# AuditLens configuration evidence: what to collect and the standards to test against.
+# Remove a section to skip that system. Thresholds come from your policies, so set them to match.
+
+github:
+  repos:
+    - YOUR_GITHUB_USERNAME/acme-support-app
+    - YOUR_GITHUB_USERNAME/auditlens
+  required_check: auditlens        # CF-02: the security review that must pass before merge
+  max_admins: 2                    # CF-06
+  sla_days: {critical: 15, high: 30, medium: 90, low: 180}   # CF-05
+
+okta:
+  domain: YOUR_OKTA_DOMAIN         # e.g. integrator-1234567.okta.com
+  password: {min_length: 12, min_history: 4, max_lockout_attempts: 10, require_complexity: true}   # CF-10
+  inactive_days: 90                # CF-12
+  max_super_admins: 3              # CF-13
+
+aws:
+  regions: [us-east-1]             # CF-26 checks each region listed
+  password: {min_length: 14, min_reuse_prevention: 5}   # CF-21
+  key_max_age_days: 90             # CF-23

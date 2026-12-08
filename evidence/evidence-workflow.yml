@@ -1,0 +1,87 @@
+# AuditLens configuration evidence: collects, tests, signs and stores evidence every day.
+# Lives in your PRIVATE evidence repository (evidence/setup.sh puts it there).
+name: Configuration evidence
+
+on:
+  schedule:
+    - cron: "17 11 * * *"          # every day, 11:17 UTC
+  workflow_dispatch:               # "Run workflow" button for on-demand evidence
+
+permissions:
+  contents: write                  # commit each run to the evidence locker (this repo)
+  issues: write                    # open/close an issue per failing control
+  id-token: write                  # OIDC: AWS role without stored keys + Sigstore signing
+
+concurrency:
+  group: evidence                  # never two runs writing the locker at once
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the evidence locker
+        uses: actions/checkout@v6
+
+      - name: Get AuditLens
+        uses: actions/checkout@v6
+        with:
+          repository: YOUR_GITHUB_USERNAME/auditlens
+          path: .auditlens-tool
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install collectors
+        run: |
+          pip install pyyaml boto3 cryptography playwright sigstore
+          python -m playwright install --with-deps chromium
+
+      - name: Sign in to AWS with a read-only role (OIDC, no stored keys)
+        if: vars.AWS_EVIDENCE_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_EVIDENCE_ROLE_ARN }}
+          role-session-name: auditlens-evidence
+          aws-region: us-east-1
+
+      - name: Collect and test evidence
+        id: run
+        env:
+          EVIDENCE_GITHUB_TOKEN: ${{ secrets.EVIDENCE_GITHUB_TOKEN }}
+          OKTA_CLIENT_ID: ${{ secrets.OKTA_CLIENT_ID }}
+          OKTA_PRIVATE_KEY: ${{ secrets.OKTA_PRIVATE_KEY }}
+          OKTA_KEY_ID: ${{ secrets.OKTA_KEY_ID }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          cd .auditlens-tool
+          run_dir=$(python -m auditlens.collect run --config ../auditlens-evidence.yml --locker ../locker --png \
+                    $( [ -n "$ANTHROPIC_API_KEY" ] && echo --narratives ))
+          echo "dir=${run_dir#../}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the run manifest (Sigstore, keyless)
+        run: python -m sigstore sign "${{ steps.run.outputs.dir }}/manifest.json"
+
+      - name: Open or close issues for failing controls
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cd .auditlens-tool && python -m auditlens.collect issues --locker ../locker --repo "$GITHUB_REPOSITORY"
+
+      - name: Build the evidence dashboard
+        run: cd .auditlens-tool && python -m auditlens.collect dashboard --locker ../locker --out ../locker/dashboard.html
+
+      - name: Store the run in the locker
+        run: |
+          git config user.name "auditlens-evidence[bot]"
+          git config user.email "auditlens-evidence@users.noreply.github.com"
+          git add locker
+          git commit -m "Evidence run $(basename '${{ steps.run.outputs.dir }}')"
+          git push
+
+      - name: Attach this run to the workflow
+        uses: actions/upload-artifact@v6
+        with:
+          name: evidence-run
+          path: ${{ steps.run.outputs.dir }}

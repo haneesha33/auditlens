@@ -26,7 +26,7 @@ AuditLens is itself an AI system, so it is documented and reviewed the same way 
 
 **Who is affected:** developers whose changes are reviewed; reviewers and approvers who rely on the output; the organization's compliance posture and audit evidence.
 
-**Autonomy:** informational and human-in-the-loop. AuditLens posts a comment and reports a pass/fail check. Whether a failing check blocks merging is a choice the repository owner makes in branch rules, and admins can be granted a documented bypass.
+**Autonomy:** informational and human-in-the-loop. AuditLens posts a comment, optional one-click fix suggestions, and a pass/fail check. It never changes code itself: every suggested fix is deterministic (not AI-generated) and is applied only when a person clicks **Commit suggestion**. AuditLens does not open pull requests or merge anything. Attack paths are built by fixed rules from the findings, so the same change always gives the same paths. Whether a failing check blocks merging is a choice the repository owner makes in branch rules, and admins can be granted a documented bypass.
 
 | Potential harm | Likelihood | Mitigation in place |
 |---|---|---|

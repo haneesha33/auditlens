@@ -53,8 +53,6 @@ FSTRING = r"""(\bf["']|\.format\(|\$\{|["']\s*\+\s*\w|\w\s*\+\s*["'])"""
 PII = r"(\bemail\b|\bssn\b|social_security|date_of_birth|\bdob\b|phone|address|customer\.|patient|credit_card|card_number|full_name)"
 LLM_OUTPUT = r"(response|completion|output|result|answer|choices\[|\.content|\.text|generated|llm_)"
 DANGEROUS_SINK = r"(\beval\(|\bexec\(|subprocess\.|os\.system\(|os\.popen\(|\.execute\(\s*f?[\"']?|innerHTML|dangerouslySetInnerHTML|\|\s*safe\b|Markup\()"
-DANGEROUS_TOOL = r"(run_shell|shell|execute_command|exec_code|run_code|delete_\w+|drop_table|transfer_funds|send_email|send_payment|rm -rf|subprocess)"
-TOOL_CTX = r"(\btools?\b|function|@tool|\"name\"\s*:|'name'\s*:|tool_choice|Tool\()"
 SYSPROMPT_SECRET = r"(?i)(system|prompt).*(password|api[_ ]?key|secret|credential|internal only|do not reveal)"
 
 
@@ -135,10 +133,7 @@ def scan_ai_risks(added: dict[str, list[tuple[int, str]]], inventory: list[dict]
                 add(path, ln, "Personal data appears to be sent to an AI model", "high", ["AL-23", "AL-06"],
                     "PII in prompts leaves your boundary and goes to the model provider.",
                     "Minimize or redact PII before the call, confirm the provider is approved with a no-training DPA, and record it in the impact assessment.")
-            if re.search(DANGEROUS_TOOL, text, re.I) and re.search(TOOL_CTX, text, re.I):
-                add(path, ln, "AI agent given a high-impact tool", "high", ["AL-25"],
-                    "Tools that run code, delete data, send messages or move money give a prompt-injected model real-world impact.",
-                    "Scope the tool narrowly and require human approval before execution.")
+            # Agent tools (excessive agency) are analysed in agent_tools.py.
             if re.search(SYSPROMPT_SECRET, text):
                 add(path, ln, "System prompt contains sensitive content", "medium", ["AL-28"],
                     "System prompts can be extracted by users; treat them as public.",

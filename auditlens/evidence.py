@@ -47,7 +47,10 @@ def _status(cid: str, failing: set[str], iac_changed: bool, deps_changed: bool, 
 def build_record(findings: list[Finding], cat: ControlCatalog, inventory: list[dict], dep_rows: list[dict],
                  impact: dict, meta: dict, warnings: list[str],
                  iac_changed: bool = False, deps_changed: bool = False,
-                 upgrades: list[dict] | None = None, exclusions: list[dict] | None = None) -> dict:
+                 upgrades: list[dict] | None = None, exclusions: list[dict] | None = None,
+                 paths: list | None = None, tools: list[dict] | None = None,
+                 suggestions: list[dict] | None = None, abuse_cases: list[dict] | None = None,
+                 routes: list[dict] | None = None) -> dict:
     failing = {c for f in findings for c in f.control_ids}
     controls = [{
         "id": cid,
@@ -58,13 +61,18 @@ def build_record(findings: list[Finding], cat: ControlCatalog, inventory: list[d
         "finding_count": sum(1 for f in findings if cid in f.control_ids),
     } for cid in cat.controls]
     return {
-        "schema": "auditlens.evidence/v2",
+        "schema": "auditlens.evidence/v3",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         **meta,
         "control_activity": "AL-08 security review performed on change before merge",
         "status_note": STATUS_NOTE,
         "controls": controls,
         "findings": [f.to_dict() for f in findings],
+        "attack_paths": [p.to_dict() for p in (paths or [])],
+        "agent_tools": tools or [],
+        "fix_suggestions": suggestions or [],
+        "new_endpoints": routes or [],
+        "abuse_cases": abuse_cases or [],
         "dependencies": dep_rows,
         "upgrade_recommendations": upgrades or [],
         "excluded_paths": exclusions or [],
