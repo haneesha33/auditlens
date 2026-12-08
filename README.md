@@ -24,6 +24,32 @@ AuditLens reviews code changes against a company's own security policies and map
 
 ---
 
+## Automated compliance evidence
+
+Instead of logging in and taking screenshots before an audit, AuditLens collects configuration evidence
+from **GitHub, Okta and AWS** every day through **read-only** access, tests it against policy, and stores it
+**hashed, hash-chained and signed**. It tests the full population, not a sample, so auditors can reproduce it.
+
+**A real evidence record:** a live Okta org, every user tested, exceptions named, source requests and SHA-256 hashes included.
+
+![Okta MFA evidence record](docs/images/okta-mfa-evidence.png)
+
+**Detect → fix → prove:** the password policy was fixed in Okta, the next run reported it **fixed**, and
+`verify` confirmed every file and every link in the hash chain is intact.
+
+![Drift detected as fixed, locker verified](docs/images/okta-drift-fixed.png)
+
+| | Manual screenshot | AuditLens evidence |
+|---|---|---|
+| Coverage | One page, one moment | Full population, collected daily |
+| Integrity | Editable | SHA-256 manifest, hash chain, Sigstore signature |
+| Reproducible | No | Exact API request recorded |
+| Failures | Someone has to notice | GitHub issue opens and closes itself |
+
+**18 controls** (SOC 2 / ISO 27001) · Okta through a private-key service app with DPoP and read-only roles ·
+AWS through GitHub OIDC (no access keys) · empty populations are reported as *not verified*, never as a pass.
+Details: [evidence/README.md](evidence/README.md) · Dashboard preview (demo data): [docs/images/evidence-dashboard.png](docs/images/evidence-dashboard.png)
+
 ## What a developer sees
 
 On every PR, AuditLens posts one comment containing:
