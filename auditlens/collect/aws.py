@@ -137,6 +137,19 @@ def test_cf20(acct, s, srefs, now, cfg) -> EvidenceRecord:
 def test_cf21(acct, s, srefs, now, cfg) -> EvidenceRecord:
     std = {**DEFAULT_PASSWORD, **(cfg.get("password") or {})}
     p = s["password_policy"]
+    report = s.get("credential_report")
+    if not p and report and _report_complete(s):
+        pw_users = [r["user"] for r in report if r["user"] != "<root_account>" and r["password_enabled"] == "true"]
+        if not pw_users:
+            # Some account types (e.g. AWS "project" accounts) cannot set a password policy. With no IAM user
+            # able to sign in with a password, the policy governs nobody; any such user makes this fail again.
+            return EvidenceRecord("CF-21", "aws", acct, "not_applicable",
+                                  "No IAM account password policy, but no IAM user has a console password "
+                                  "(sign-in is through SSO), so the policy would govern nobody.",
+                                  ["setting", "required", "actual"],
+                                  [{"setting": "IAM users with console passwords", "required": "0, or a policy",
+                                    "actual": 0, "_ok": True}],
+                                  std, srefs("password_policy", "credential_report"), _ts(now))
     if not p:
         return EvidenceRecord("CF-21", "aws", acct, "fail", "No IAM account password policy is set (AWS defaults apply).",
                               ["setting", "required", "actual"],
