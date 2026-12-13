@@ -71,11 +71,14 @@ def cmd_run(a) -> int:
         records += [r.to_dict() for r in screenshots.collect(cfg["screenshots"], run_dir, now, env, a.session)]
 
     # Store raw-file paths relative to the run, with their hashes, inside each record.
+    # Resolve both sides first: with a relative --locker (e.g. ../locker) the collectors
+    # hand back paths like ../locker/runs/<id>/raw/..., which are relative to the CWD, not the run.
+    run_root = run_dir.resolve()
     for r in records:
         for s in r["sources"]:
-            p = Path(s["file"])
-            s["file"] = str(p.relative_to(run_dir)) if p.is_absolute() else s["file"]
-            s["sha256"] = render.sha256(run_dir / s["file"])
+            p = Path(s["file"]).resolve()
+            s["file"] = p.relative_to(run_root).as_posix() if p.is_relative_to(run_root) else str(p)
+            s["sha256"] = render.sha256(run_root / s["file"])
 
     run = {"run_id": run_id, "started_at": now.isoformat(timespec="seconds"),
            "collector": ("DEMO DATA (fictional systems) · " if a.demo else "") + collector_identity(env),
