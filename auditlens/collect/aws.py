@@ -116,12 +116,22 @@ def _ts(now):
 def test_cf20(acct, s, srefs, now, cfg) -> EvidenceRecord:
     mfa = s["account_summary"].get("AccountMFAEnabled") == 1
     keys = s["account_summary"].get("AccountAccessKeysPresent") == 1
-    rows = [{"check": "Root MFA enabled", "value": mfa, "_ok": mfa},
+    root = next((r for r in s.get("credential_report") or [] if r["user"] == "<root_account>"), None)
+    no_password = root is not None and root.get("password_enabled") in ("false", "not_supported")
+    rows = [{"check": "Root MFA enabled", "value": mfa, "_ok": mfa or no_password},
+            {"check": "Root has no console password", "value": no_password if root else "unknown (no credential report)",
+             "_ok": mfa or no_password},
             {"check": "Root has no access keys", "value": not keys, "_ok": not keys}]
-    ok = mfa and not keys
+    ok = (mfa or no_password) and not keys
+    if mfa:
+        sign_in = "Root MFA enabled"
+    elif no_password:
+        sign_in = "Root has no console password (cannot sign in, so MFA does not apply)"
+    else:
+        sign_in = "Root MFA NOT enabled"
     return EvidenceRecord("CF-20", "aws", acct, "pass" if ok else "fail",
-                          f"Root MFA {'enabled' if mfa else 'NOT enabled'}; root access keys {'present' if keys else 'none'}.",
-                          ["check", "value"], rows, {}, srefs("account_summary"), _ts(now))
+                          f"{sign_in}; root access keys {'present' if keys else 'none'}.",
+                          ["check", "value"], rows, {}, srefs("account_summary", "credential_report"), _ts(now))
 
 
 def test_cf21(acct, s, srefs, now, cfg) -> EvidenceRecord:
