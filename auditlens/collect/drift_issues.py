@@ -72,5 +72,16 @@ def sync(lk: Path, repo: str, token: str, catalog: dict, run_url: str = "") -> i
             _req("PATCH", f"{API}/repos/{repo}/issues/{existing['number']}", token,
                  {"state": "closed", "state_reason": "completed"})
             closed += 1
+    # Issues for records this run no longer produces (a target renamed or removed from the
+    # config, e.g. a placeholder like YOUR_OKTA_DOMAIN) would otherwise stay open forever.
+    current = {marker(r["record_id"]) for r in records}
+    for m, issue in by_marker.items():
+        if m not in current:
+            _req("POST", f"{API}/repos/{repo}/issues/{issue['number']}/comments", token,
+                 {"body": f"➖ Closing: run `{run_id}` no longer collects this record "
+                          "(its target was renamed or removed from the evidence config)."})
+            _req("PATCH", f"{API}/repos/{repo}/issues/{issue['number']}", token,
+                 {"state": "closed", "state_reason": "not_planned"})
+            closed += 1
     print(f"Issues: {opened} opened, {closed} closed.")
     return 0

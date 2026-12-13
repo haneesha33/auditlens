@@ -135,6 +135,10 @@ def error_record(control_id: str, system: str, target: str, err: Exception, now:
         hint = " The read-only credential is missing a permission for this call."
     elif "401" in msg:
         hint = " The credential was rejected or has expired."
+    elif "explicit deny" in msg and "service control policy" in msg:
+        hint = " An AWS Organizations service control policy blocks this call, whatever the role allows."
+    elif "AccessDenied" in msg:
+        hint = " The read-only role is missing a permission for this call."
     return EvidenceRecord(control_id, system, target, "error",
-                          f"Could not collect evidence: {msg[:200]}.{hint}",
+                          f"Could not collect evidence: {msg[:600]}.{hint}",
                           collected_at=now.isoformat(timespec="seconds"))
