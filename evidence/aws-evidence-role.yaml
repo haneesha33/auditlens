@@ -17,9 +17,16 @@ Parameters:
     AllowedValues: ["true", "false"]
     Default: "true"
     Description: Set to false if this AWS account already trusts token.actions.githubusercontent.com
+  SubjectPrefix:
+    Type: String
+    Default: ""
+    Description: >-
+      Leave empty for classic subjects (repo:OWNER/REPO). If the repo uses GitHub immutable subjects, paste
+      sub_claim_prefix from: gh api repos/OWNER/REPO/actions/oidc/customization/sub
 
 Conditions:
   MakeProvider: !Equals [!Ref CreateOIDCProvider, "true"]
+  ClassicSubject: !Equals [!Ref SubjectPrefix, ""]
 
 Resources:
   GitHubOIDCProvider:
@@ -45,7 +52,10 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${EvidenceRepo}:ref:refs/heads/main
+                token.actions.githubusercontent.com:sub: !If
+                  - ClassicSubject
+                  - !Sub repo:${GitHubOwner}/${EvidenceRepo}:ref:refs/heads/main
+                  - !Sub ${SubjectPrefix}:ref:refs/heads/main
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/SecurityAudit      # AWS-managed, read-only security configuration access
 

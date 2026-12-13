@@ -22,59 +22,89 @@ def _code(e: Exception) -> str:
     return getattr(e, "response", {}).get("Error", {}).get("Code", "")
 
 
-def snapshot_account(session, regions: list[str], snaps: Snapshots) -> dict:
-    sts = session.client("sts")
-    ident = sts.get_caller_identity()
+def _sections(session, regions: list[str], snaps: Snapshots, account: str):
+    """Each read is its own section, so one denied API call cannot hide the evidence from the others."""
+    iam = session.client("iam")
+
+    def account_summary():
+        summary = iam.get_account_summary()["SummaryMap"]
+        snaps.save("account_summary", {k: summary.get(k) for k in ("AccountMFAEnabled", "AccountAccessKeysPresent", "Users")},
+                   "iam:GetAccountSummary")
+        return summary
+
+    def password_policy():
+        try:
+            policy = iam.get_account_password_policy()["PasswordPolicy"]
+        except Exception as e:  # noqa: BLE001
+            if _code(e) != "NoSuchEntity":
+                raise
+            policy = None
+        snaps.save("password_policy", policy, "iam:GetAccountPasswordPolicy")
+        return policy
+
+    def credential_report():
+        for _ in range(10):                               # the report is generated asynchronously
+            if iam.generate_credential_report()["State"] == "COMPLETE":
+                break
+            time.sleep(2)
+        content = iam.get_credential_report()["Content"]
+        report = list(csv.DictReader(io.StringIO(content.decode() if isinstance(content, bytes) else content)))
+        keep = ("user", "arn", "password_enabled", "password_last_used", "mfa_active", "user_creation_time",
+                "access_key_1_active", "access_key_1_last_rotated", "access_key_1_last_used_date",
+                "access_key_2_active", "access_key_2_last_rotated", "access_key_2_last_used_date")
+        report = [{k: r.get(k) for k in keep} for r in report]
+        snaps.save("credential_report", report, "iam:GenerateCredentialReport + iam:GetCredentialReport")
+        return report
+
+    def cloudtrail_trails():
+        trails = []
+        ct = session.client("cloudtrail", region_name=regions[0])
+        for t in ct.describe_trails(includeShadowTrails=True)["trailList"]:
+            st = ct.get_trail_status(Name=t["TrailARN"])
+            trails.append({"name": t["Name"], "multi_region": t.get("IsMultiRegionTrail"), "home_region": t.get("HomeRegion"),
+                           "logging": st.get("IsLogging"), "log_validation": t.get("LogFileValidationEnabled"),
+                           "s3_bucket": t.get("S3BucketName")})
+        snaps.save("cloudtrail_trails", trails, f"cloudtrail:DescribeTrails + GetTrailStatus ({regions[0]})")
+        return trails
+
+    def s3_account_public_access_block():
+        try:
+            pab = session.client("s3control", region_name=regions[0]).get_public_access_block(AccountId=account)[
+                "PublicAccessBlockConfiguration"]
+        except Exception as e:  # noqa: BLE001
+            if _code(e) != "NoSuchPublicAccessBlockConfiguration":
+                raise
+            pab = None
+        snaps.save("s3_account_public_access_block", pab, "s3:GetAccountPublicAccessBlock")
+        return pab
+
+    def ebs_encryption_by_default():
+        ebs = {r: session.client("ec2", region_name=r).get_ebs_encryption_by_default()["EbsEncryptionByDefault"]
+               for r in regions}
+        snaps.save("ebs_encryption_by_default", ebs, "ec2:GetEbsEncryptionByDefault (each in-scope region)")
+        return ebs
+
+    return [account_summary, password_policy, credential_report, cloudtrail_trails,
+            s3_account_public_access_block, ebs_encryption_by_default]
+
+
+NEEDS = {"CF-20": ["account_summary"], "CF-21": ["password_policy"], "CF-22": ["credential_report"],
+         "CF-23": ["credential_report"], "CF-24": ["cloudtrail_trails"], "CF-25": ["s3_account_public_access_block"],
+         "CF-26": ["ebs_encryption_by_default"]}
+
+
+def snapshot_account(session, regions: list[str], snaps: Snapshots) -> tuple[dict, dict]:
+    """Returns (data, errors): data per section that was read, and the error for each section that wasn't."""
+    ident = session.client("sts").get_caller_identity()
     account = ident["Account"]
     snaps.save("caller_identity", {"Account": account, "Arn": ident["Arn"]}, "sts:GetCallerIdentity")
-
-    iam = session.client("iam")
-    summary = iam.get_account_summary()["SummaryMap"]
-    snaps.save("account_summary", {k: summary.get(k) for k in ("AccountMFAEnabled", "AccountAccessKeysPresent", "Users")},
-               "iam:GetAccountSummary")
-    try:
-        policy = iam.get_account_password_policy()["PasswordPolicy"]
-    except Exception as e:  # noqa: BLE001
-        if _code(e) != "NoSuchEntity":
-            raise
-        policy = None
-    snaps.save("password_policy", policy, "iam:GetAccountPasswordPolicy")
-
-    for _ in range(10):                                   # the report is generated asynchronously
-        if iam.generate_credential_report()["State"] == "COMPLETE":
-            break
-        time.sleep(2)
-    content = iam.get_credential_report()["Content"]
-    report = list(csv.DictReader(io.StringIO(content.decode() if isinstance(content, bytes) else content)))
-    keep = ("user", "arn", "password_enabled", "password_last_used", "mfa_active", "user_creation_time",
-            "access_key_1_active", "access_key_1_last_rotated", "access_key_1_last_used_date",
-            "access_key_2_active", "access_key_2_last_rotated", "access_key_2_last_used_date")
-    report = [{k: r.get(k) for k in keep} for r in report]
-    snaps.save("credential_report", report, "iam:GenerateCredentialReport + iam:GetCredentialReport")
-
-    trails = []
-    ct = session.client("cloudtrail", region_name=regions[0])
-    for t in ct.describe_trails(includeShadowTrails=True)["trailList"]:
-        st = ct.get_trail_status(Name=t["TrailARN"])
-        trails.append({"name": t["Name"], "multi_region": t.get("IsMultiRegionTrail"), "home_region": t.get("HomeRegion"),
-                       "logging": st.get("IsLogging"), "log_validation": t.get("LogFileValidationEnabled"),
-                       "s3_bucket": t.get("S3BucketName")})
-    snaps.save("cloudtrail_trails", trails, f"cloudtrail:DescribeTrails + GetTrailStatus ({regions[0]})")
-
-    try:
-        pab = session.client("s3control", region_name=regions[0]).get_public_access_block(AccountId=account)[
-            "PublicAccessBlockConfiguration"]
-    except Exception as e:  # noqa: BLE001
-        if _code(e) != "NoSuchPublicAccessBlockConfiguration":
-            raise
-        pab = None
-    snaps.save("s3_account_public_access_block", pab, "s3:GetAccountPublicAccessBlock")
-
-    ebs = {r: session.client("ec2", region_name=r).get_ebs_encryption_by_default()["EbsEncryptionByDefault"]
-           for r in regions}
-    snaps.save("ebs_encryption_by_default", ebs, "ec2:GetEbsEncryptionByDefault (each in-scope region)")
-    return {"account": account, "account_summary": summary, "password_policy": policy, "credential_report": report,
-            "cloudtrail_trails": trails, "s3_account_public_access_block": pab, "ebs_encryption_by_default": ebs}
+    s, errors = {"account": account}, {}
+    for read in _sections(session, regions, snaps, account):
+        try:
+            s[read.__name__] = read()
+        except Exception as e:  # noqa: BLE001
+            errors[read.__name__] = e
+    return s, errors
 
 
 # ---------------- control tests ----------------
@@ -215,13 +245,18 @@ def collect(cfg: dict, root, now: datetime, env: dict, session=None) -> list[Evi
     target = f"aws:{acct}"
     snaps = Snapshots(root, "aws", target)
     try:
-        s = snapshot_account(session, regions, snaps)
+        s, errors = snapshot_account(session, regions, snaps)
     except Exception as e:  # noqa: BLE001
         return [error_record(c, "aws", target, e, now) for c in CONTROLS]
     out = []
     for t in TESTS:
+        cid = t.__name__.replace("test_cf", "CF-")
+        missing = [n for n in NEEDS[cid] if n not in s]
+        if missing:
+            out.append(error_record(cid, "aws", target, errors[missing[0]], now))
+            continue
         try:
             out.append(t(target, s, snaps.refs, now, cfg))
         except Exception as e:  # noqa: BLE001
-            out.append(error_record(t.__name__.replace("test_cf", "CF-"), "aws", target, e, now))
+            out.append(error_record(cid, "aws", target, e, now))
     return out
