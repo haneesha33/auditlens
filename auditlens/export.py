@@ -41,7 +41,7 @@ def sarif(findings: list[Finding], cat: "ControlCatalog", version: str = "1.0") 
             "fullDescription": {"text": (f.detail or f.title)[:1000]},
             "help": {"text": f"{f.fix}\n\nControls: {', '.join(f.control_ids)} ({refs})",
                      "markdown": f"**Fix:** {f.fix}\n\n**Controls:** {', '.join(f.control_ids)} — {refs}"},
-            "properties": {"tags": ["security", f.category, *f.control_ids], "security-severity": SECURITY_SEVERITY.get(f.severity, "5.0")},
+            "properties": {"tags": list(dict.fromkeys(["security", f.category, *f.control_ids])), "security-severity": SECURITY_SEVERITY.get(f.severity, "5.0")},
         })
         fp = hashlib.sha1(f"{rid}|{f.file}|{f.title}".encode()).hexdigest()
         results.append({
