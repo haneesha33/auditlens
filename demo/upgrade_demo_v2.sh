@@ -48,7 +48,7 @@ else
 fi
 
 # ---------- 2. Export PR: add an endpoint with no authentication ----------
-git checkout -q pr1-s3-exports && git pull -q
+git checkout -q -B pr1-s3-exports origin/pr1-s3-exports   # GitHub copy is the source of truth
 python3 - <<'PY'
 p = "app/exports.py"
 s = open(p).read()
@@ -67,12 +67,12 @@ def export_route(customer_id):
 PY
 if [ -n "$(git status --porcelain)" ]; then
   git commit -qam "Add export endpoint"
-  git push -q
+  git push -q -u origin HEAD
   echo "✓ pr1-s3-exports: added POST /exports/<customer_id>."
 fi
 
 # ---------- 3. AI bot PR: more powerful tools ----------
-git checkout -q pr3-ai-support-bot && git pull -q
+git checkout -q -B pr3-ai-support-bot origin/pr3-ai-support-bot
 python3 - <<'PY'
 p = "app/support_bot.py"
 s = open(p).read()
@@ -87,7 +87,7 @@ if "issue_refund" not in s:
 PY
 if [ -n "$(git status --porcelain)" ]; then
   git commit -qam "Add refund and email tools"
-  git push -q
+  git push -q -u origin HEAD
   echo "✓ pr3-ai-support-bot: added issue_refund and send_email tools."
 fi
 
